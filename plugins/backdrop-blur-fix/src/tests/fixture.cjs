@@ -12,6 +12,7 @@ const packageRoot = path.join(core, `Launcher/bin/x64/${configuration}`);
 const { createPluginManager } = require(path.join(core, 'Runtime/plugins.cjs'));
 const data = path.join(output, 'data');
 const folder = path.join(data, 'plugins', 'backdrop-blur-fix');
+const pluginId = JSON.parse(fs.readFileSync(path.join(collection, '.artifacts/packages/backdrop-blur-fix/plugin.json'), 'utf8')).id;
 fs.mkdirSync(folder, { recursive: true });
 const copyPackage = () => {
     fs.cpSync(path.join(collection, '.artifacts/packages/backdrop-blur-fix'), folder, { recursive: true });
@@ -48,7 +49,7 @@ app.whenReady().then(async () => {
     });
     manager.scan();
     assert.equal(manager.errors().length, 0, 'Plugin discovery failed');
-    assert(manager.records.has('bedrock.backdrop-blur-fix'), 'Blur plugin was not discovered');
+    assert(manager.records.has(pluginId), 'Blur plugin was not discovered');
     for (let attempt = 0; !installed && !failure && attempt < 1800; attempt++)
         await new Promise(resolve => setTimeout(resolve, 100));
     if (failure) throw failure;
@@ -70,7 +71,7 @@ app.whenReady().then(async () => {
     if (failure) throw failure;
     assert(installed >= 2, 'Plugin did not hook the replacement GPU process');
     console.log('GPU restart recovered:', installed >= 2);
-    await manager.setEnabled('bedrock.backdrop-blur-fix', false);
+    await manager.setEnabled(pluginId, false);
     const restoredZero = await capture('native-restored-zero');
     assert(zero.equals(restoredZero), 'Zero-opacity patch changed the backdrop');
     console.log('Zero opacity identical:', zero.equals(restoredZero));
@@ -78,7 +79,7 @@ app.whenReady().then(async () => {
     const restored = await capture('native-restored');
     assert(restored.equals(original), 'Disabling the plugin did not restore the original image');
     console.log('Restored original:', restored.equals(original));
-    await manager.setEnabled('bedrock.backdrop-blur-fix', true);
+    await manager.setEnabled(pluginId, true);
     for (let attempt = 0; installed < 3 && !failure && attempt < 100; attempt++)
         await new Promise(resolve => setTimeout(resolve, 100));
     if (failure) throw failure;
@@ -86,21 +87,21 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript('document.querySelector(".blur").style.transform="translateX(0.01px)"');
     assert(alpha(await capture('native-reenabled')) < alpha(original), 'Re-enabled hook did not change rendering');
     console.log('Re-enabled mapped DLL successfully.');
-    await manager.setEnabled('bedrock.backdrop-blur-fix', false);
-    await manager.remove('bedrock.backdrop-blur-fix');
+    await manager.setEnabled(pluginId, false);
+    await manager.remove(pluginId);
     assert.equal(manager.pendingChanges().length, 0, 'Unload unexpectedly required a restart');
     const uninstalled = await capture('native-uninstalled');
     assert(alpha(uninstalled) === alpha(original), 'Uninstall did not restore the original blur');
     copyPackage();
     manager.scan();
-    await manager.setEnabled('bedrock.backdrop-blur-fix', true);
+    await manager.setEnabled(pluginId, true);
     for (let attempt = 0; installed < 4 && !failure && attempt < 100; attempt++)
         await new Promise(resolve => setTimeout(resolve, 100));
     if (failure) throw failure;
     assert(installed >= 4, 'Reinstall did not locate the restored functions');
     await window.webContents.executeJavaScript('document.querySelector(".blur").style.transform="translateX(0.02px)"');
     assert(alpha(await capture('native-reinstalled')) < alpha(original), 'Reinstalled hook did not change rendering');
-    await manager.remove('bedrock.backdrop-blur-fix');
+    await manager.remove(pluginId);
     console.log('PASS: unload and reinstall restored and re-hooked the functions in the same GPU process.');
 
     app.exit(0);

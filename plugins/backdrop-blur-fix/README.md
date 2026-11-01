@@ -4,7 +4,7 @@ Prevents sharp content from showing through backdrop blur on transparent backgro
 
 ## Using the plugin
 
-Enabling the plugin applies the blur fix. Disabling it restores Chromium?s original rendering. Neither requires a restart.
+Enabling the plugin applies the blur fix. Disabling it restores Chromium's original rendering. Neither requires a restart.
 
 Use it with a transparent window and a theme that uses CSS `backdrop-filter`. Window transparency is configured through [Window Customization](../window-customization/README.md). You'll need a custom theme to control which elements are transparent and where a blur appears.
 
@@ -28,7 +28,7 @@ Chromium **already calls a function to choose the blend mode** in `SkiaRenderer:
 layer_paint.setBlendMode(SkBlendMode::kSrcOver);
 ```
 
-[See that line in Chromium's source](<https://github.com/chromium/chromium/blob/148.0.7778.0/components/viz/service/display/skia_renderer.cc#L1637>)
+[See that line in Chromium's source](<https://github.com/chromium/chromium/blob/152.0.7977.167/components/viz/service/display/skia_renderer.cc#L1767>)
 
 The Discord executable has it compiled to these instructions:
 
@@ -77,15 +77,15 @@ The clip limits where that combination applies. At half opacity, some sharp cont
 
 ## Hooking Chromium
 
-The implementation was developed against Electron 42.11.8 and its Chromium/Skia code. The main hook intercepts `viz::SkiaRenderer::PrepareCanvasForRPDQ`, where Chromium prepares a render-pass layer and chooses its blend mode. Additional hooks replace that layer's blender and suppress its clearing operation. Other paint calls retain their original behavior.
+The main hook intercepts `viz::SkiaRenderer::PrepareCanvasForRPDQ`, where Chromium prepares a render-pass layer and chooses its blend mode. Additional hooks replace that layer's blender and suppress its clearing operation. Other paint calls retain their original behavior.
 
-Bedrock downloads and caches the stock Electron binary and symbols matching Discord?s Electron version. The plugin requests six functions by their exact symbol names. Bedrock extracts their machine code from the reference binary, ignores address-dependent operands, and searches the running executable. Every match must be unique and agree with the boundaries recorded in its PE unwind information.
+Bedrock downloads and caches the stock Electron binary and symbols matching Discord's Electron version. The plugin requests six functions by their exact symbol names. Bedrock extracts their machine code from the reference binary, ignores address-dependent operands, and searches the running executable. Every match must be unique and agree with the boundaries recorded in its PE unwind information.
 
-The plugin separately checks four resolved functions against the implementation whose structure offsets and call sites it understands. These checks protect the hook?s assumptions about private Chromium and Skia layouts.
+The plugin separately checks four resolved functions against the Electron 42.11.8 and 44.9.3 layouts it understands. All four must match one layout, which supplies the corresponding structure offsets. These checks protect the hook's assumptions about private Chromium and Skia layouts.
 
 This avoids depending on a fixed load address, but it is still version-sensitive. If a function cannot be resolved or its layout checks do not match, the plugin refuses to install the hooks. Matching signatures do not guarantee that every future Electron build has compatible internal layouts.
 
-The source reference is [Chromium's Skia renderer](https://github.com/chromium/chromium/blob/148.0.7778.0/components/viz/service/display/skia_renderer.cc), with [the matching Skia revision](https://github.com/google/skia/tree/2085e414ce371c7f4ef5c86be341ef5428ac535b).
+The source references are Chromium's Skia renderer in [Chromium 148](https://github.com/chromium/chromium/blob/148.0.7778.280/components/viz/service/display/skia_renderer.cc) and [Chromium 152](https://github.com/chromium/chromium/blob/152.0.7977.167/components/viz/service/display/skia_renderer.cc), with their matching Skia revisions [3a90f666](https://github.com/google/skia/tree/3a90f6662a2c30a7d270c7738cc70e5980974b02) and [747cf654](https://github.com/google/skia/tree/747cf654ed6f864f4402e7d6eb54a6ede60141e5).
 
 ## Loading and disabling
 

@@ -35,6 +35,18 @@ static SRWLOCK control_lock = SRWLOCK_INIT;
 static DWORD active_slot = TLS_OUT_OF_INDEXES;
 static DWORD gate_slot = TLS_OUT_OF_INDEXES;
 
+typedef struct BlurLayout {
+    const Signature *guards[4];
+    size_t canvas_offset;
+    size_t draw_region_flag_offset;
+} BlurLayout;
+
+static const BlurLayout layouts[] = {
+    { { &sig_prepare, &sig_blend, &sig_clear, &sig_arithmetic }, 0x408, 0xfc },
+    { { &sig_prepare_44, &sig_blend, &sig_clear_44, &sig_arithmetic_44 }, 0x3f0, 0x100 }
+};
+static const BlurLayout *layout;
+
 static void enter_hook(void)
 {
     uintptr_t depth = (uintptr_t)TlsGetValue(gate_slot);
@@ -94,14 +106,14 @@ static void prepare_hook_body(void *renderer, const unsigned char *rpdq, unsigne
     if (rpdq[0x50]) { InterlockedIncrement(&BlurCounters.shader_mask); unsupported = TRUE; }
     // Without a split draw region, backdrop bounds stay in the original render-pass space even when bypassed.
     if (rpdq[0xcc]) InterlockedIncrement(&BlurCounters.bypass);
-    if (params[0xfc]) { InterlockedIncrement(&BlurCounters.split_region); unsupported = TRUE; }
+    if (params[layout->draw_region_flag_offset]) { InterlockedIncrement(&BlurCounters.split_region); unsupported = TRUE; }
     if (*(int *)(params + 0xbc) != 3) { InterlockedIncrement(&BlurCounters.blend_mode); unsupported = TRUE; }
     if (!(opacity >= 0 && opacity <= 1)) { InterlockedIncrement(&BlurCounters.opacity); unsupported = TRUE; }
     if (unsupported) {
         original_prepare(renderer, rpdq, params);
         return;
     }
-    ActiveLayer layer = { rpdq, *(void **)((unsigned char *)renderer + 0x408), NULL };
+    ActiveLayer layer = { rpdq, *(void **)((unsigned char *)renderer + layout->canvas_offset), NULL };
     // Windows x64 returns sk_sp through a hidden first argument. The factory owns one reference.
     // Skia applies paint opacity to src; the blender adds dst * (1 - opacity).
     arithmetic(&layer.blender, 0, 1, 1 - opacity, 0, true);
@@ -176,9 +188,19 @@ static DWORD install_hooks(const BedrockContext *context)
         }
     }
     // Locating code does not validate our private Skia layouts. Guard the functions whose internals we depend on.
-    const Signature *guards[] = { &sig_prepare, &sig_blend, &sig_clear, &sig_arithmetic };
-    for (unsigned i = 0; i < 4; i++) if (!compatible_function(functions[i], guards[i])) {
-        context->log(context->host, BEDROCK_LOG_ERROR, names[i]);
+    layout = NULL;
+    unsigned best_matches = 0, failed_guard = 0;
+    for (size_t candidate = 0; candidate < sizeof(layouts) / sizeof(layouts[0]); candidate++) {
+        unsigned matches = 0, first_failure = 4;
+        for (unsigned i = 0; i < 4; i++) {
+            if (compatible_function(functions[i], layouts[candidate].guards[i])) matches++;
+            else if (first_failure == 4) first_failure = i;
+        }
+        if (matches == 4) { layout = &layouts[candidate]; break; }
+        if (matches > best_matches) { best_matches = matches; failed_guard = first_failure; }
+    }
+    if (!layout) {
+        context->log(context->host, BEDROCK_LOG_ERROR, names[failed_guard]);
         context->log(context->host, BEDROCK_LOG_ERROR, "Function located, but its machine code differs from the layouts supported by the blur hook.");
         return ERROR_REVISION_MISMATCH;
     }
