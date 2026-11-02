@@ -8,8 +8,25 @@ export function activeContext(): RendererContext { return context; }
 export function checkActive(activation = context): void {
     if (activation !== context || activation.signal.aborted) throw new DOMException('FakeNitro was disabled.', 'AbortError');
 }
+const ignoredModules = new WeakSet<object>();
+const moduleProbe = '__bedrock_fake_nitro_probe_2690e6ba__';
+function searchable(value: any): boolean {
+    if (value == null) return false;
+    if (typeof value !== 'object' && typeof value !== 'function') return true;
+    if (ignoredModules.has(value)) return false;
+    try {
+        if (value[Symbol.toStringTag] === 'IntlMessagesProxy') { ignoredModules.add(value); return false; }
+        // Keep lookups correct on older Bedrock versions without the shared proxy filter.
+        if (value[moduleProbe] !== undefined) {
+            Reflect.deleteProperty(value, moduleProbe);
+            ignoredModules.add(value);
+            return false;
+        }
+        return true;
+    } catch { ignoredModules.add(value); return false; }
+}
 function find(predicate: (value: any) => boolean, name: string): any {
-    const value = context.webpack.find(predicate);
+    const value = context.webpack.find(value => searchable(value) && predicate(value));
     if (!value) throw new Error(`Discord's ${name} is not available.`);
     return value;
 }
@@ -23,18 +40,25 @@ export function findByPropsLazy(...props: string[]): any { return proxyLazyWebpa
 export function findByCodeLazy(...parts: string[]): any {
     return proxyLazyWebpack(() => find(value => typeof value === 'function' && parts.every(part => Function.prototype.toString.call(value).includes(part)), parts[0]));
 }
-function store(name: string): any { return proxyLazyWebpack(() => find(value => typeof value?.getName === 'function' && value.getName() === name, name)); }
-export const ChannelStore = findByPropsLazy('getChannel', 'getDMFromUserId');
-export const EmojiStore = findByPropsLazy('getCustomEmojiById', 'getGuildEmoji');
-export const StickersStore = findByPropsLazy('getStickerById');
-export const GuildMemberStore = findByPropsLazy('getSelfMember', 'getMember');
+function store(name: string): any { return proxyLazyWebpack(() => find(value => value?.constructor?.displayName === name || typeof value?.getName === 'function' && value.getName() === name, name)); }
+export const ChannelStore = store('ChannelStore');
+export const EmojiStore = store('EmojiStore');
+export const StickersStore = store('StickersStore');
+export const GuildMemberStore = store('GuildMemberStore');
 export const OverridePremiumTypeStore = store('OverridePremiumTypeStore');
 export const UserSettingsProtoStore = store('UserSettingsProtoStore');
 export const FluxDispatcher = findByPropsLazy('dispatch', 'subscribe');
-export const PermissionStore = findByPropsLazy('can', 'getGuildPermissions');
+export const PermissionStore = store('PermissionStore');
 export const PermissionsBits = findByPropsLazy('ADMINISTRATOR', 'USE_EXTERNAL_EMOJIS');
 export const React = proxyLazyWebpack(() => context.react);
-export const IconUtils = findByPropsLazy('getGuildBannerURL', 'getUserAvatarURL');
+export const IconUtils = findByPropsLazy('getGuildBannerURL', 'getUserAvatarURL', 'getEmojiURL');
+function describeUrlValue(value: unknown): string {
+    if (value !== null && typeof value === 'object') {
+        try { return JSON.stringify(value); }
+        catch { return `${Object.prototype.toString.call(value)} with fields ${Object.keys(value).join(', ')}`; }
+    }
+    return typeof value === 'string' ? JSON.stringify(value) : `${String(value)} (${typeof value})`;
+}
 export function expressionUrl(source: unknown, description: string): URL {
     try {
         if (typeof source !== 'string' || !source.trim()) throw new TypeError('Expected a nonempty URL string.');
@@ -42,8 +66,7 @@ export function expressionUrl(source: unknown, description: string): URL {
         if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new TypeError(`Expected HTTP or HTTPS, received ${url.protocol}`);
         return url;
     } catch (cause) {
-        const value = typeof source === 'string' ? JSON.stringify(source) : `${String(source)} (${typeof source})`;
-        throw new Error(`${description} has an invalid URL: ${value}. ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+        throw new Error(`${description} has an invalid URL: ${describeUrlValue(source)}. ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
     }
 }
 export const ConfirmModal = findByCodeLazy('actionBarInput:', '"critical"', '"secondary');

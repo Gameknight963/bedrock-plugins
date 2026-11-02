@@ -772,10 +772,11 @@ export const plugin: { patches: LegacyPatch[]; [key: string]: any } = {
     },
 
     canUseEmote(e: Emoji, channelId: string) {
+        const guildId = ChannelStore.getChannel(channelId)?.guild_id;
         if (e.type === 0) return true;
         if (e.available === false) return false;
 
-        if (isUnusableRoleSubscriptionEmoji(e, this.guildId, true)) return false;
+        if (isUnusableRoleSubscriptionEmoji(e, guildId, true)) return false;
 
         let isUsableTwitchSubEmote = false;
         if (e.managed && e.guildId) {
@@ -784,9 +785,9 @@ export const plugin: { patches: LegacyPatch[]; [key: string]: any } = {
         }
 
         if (this.canUseEmotes || isUsableTwitchSubEmote)
-            return e.guildId === this.guildId || hasExternalEmojiPerms(channelId);
+            return e.guildId === guildId || hasExternalEmojiPerms(channelId);
         else
-            return !e.animated && e.guildId === this.guildId;
+            return !e.animated && e.guildId === guildId;
     },
 
     start() {
@@ -797,7 +798,7 @@ export const plugin: { patches: LegacyPatch[]; [key: string]: any } = {
         }
 
         this.preSend = addMessagePreSendListener(async (channelId, messageObj, options) => {
-            const { guildId } = this;
+            const guildId = ChannelStore.getChannel(channelId)?.guild_id;
 
             let hasBypass = false;
 
